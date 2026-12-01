@@ -26,7 +26,7 @@ import RTC
 import math
 import time
 import sys
-from tkinter.tix import (
+from tkinter import (
     BOTH, Button, Canvas, Checkbutton, DoubleVar, E, END, Entry, Frame, GROOVE, HORIZONTAL, LEFT, Label, LabelFrame, Listbox, N, OptionMenu, RIGHT, S, Scale, Scrollbar, StringVar, TOP, TRUE, Tk, Toplevel, VERTICAL, W, X,
 )
 
