@@ -25,7 +25,7 @@ with the environment variable `OPENRTM_IDL_COMPILER`. For example, with
 [rustorb](https://rustorb.github.io/):
 
 ```sh
-pip install rustorb rustorb-idl rustorb-omniorb-compat \
+pip install "rustorb>=0.9.0" "rustorb-omniorb-compat>=0.9.0" rustorb-idl \
     setuptools wheel setuptools_scm \
     "RTM-Python-build-idl@git+https://github.com/OpenRTM/RTM-Python-build-idl"
 OPENRTM_IDL_COMPILER=rustorb-idl pip install --no-build-isolation .
