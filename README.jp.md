@@ -14,6 +14,23 @@ INSTALL.jp  - インストール手順
 このプロジェクトは、[コントリビュータ行動規範](.github/CODE_OF_CONDUCT.md)を遵守します。  
 受け入れられない振る舞いがあれば n-ando@aist.go.jp まで報告してください。  
 
+# ORB の選択  
+OpenRTM-aist-Python は既定で omniORBpy を使います。IDL ファイルの Python
+スタブはビルド時に `omniidl -bpython` で生成します。`omniORB` の Python API
+を提供する別の CORBA ORB で、omniidl と同じオプション（`-bpython -I -C`）を
+受け付ける IDL コンパイラを持つものは、環境変数 `OPENRTM_IDL_COMPILER` で
+そのコンパイラを指定して使えます。例えば [rustorb](https://rustorb.github.io/) では:
+
+```sh
+pip install "rustorb>=0.9.0" "rustorb-omniorb-compat>=0.9.0" rustorb-idl \
+    setuptools wheel setuptools_scm \
+    "RTM-Python-build-idl@git+https://github.com/OpenRTM/RTM-Python-build-idl"
+OPENRTM_IDL_COMPILER=rustorb-idl pip install --no-build-isolation .
+```
+
+`--no-build-isolation` は、今の環境に入っている IDL コンパイラをビルドから
+使うためのものです。
+
 # ドキュメントとIssueトラック  
 - [Official Site](http://openrtm.org)
 - [Issue Tracking](https://github.com/OpenRTM/OpenRTM-aist-Python/issues)
