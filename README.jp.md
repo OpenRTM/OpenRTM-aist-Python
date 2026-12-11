@@ -22,7 +22,7 @@ OpenRTM-aist-Python は既定で omniORBpy を使います。IDL ファイルの
 そのコンパイラを指定して使えます。例えば [rustorb](https://rustorb.github.io/) では:
 
 ```sh
-pip install rustorb rustorb-idl rustorb-omniorb-compat \
+pip install "rustorb>=0.9.0" "rustorb-omniorb-compat>=0.9.0" rustorb-idl \
     setuptools wheel setuptools_scm \
     "RTM-Python-build-idl@git+https://github.com/OpenRTM/RTM-Python-build-idl"
 OPENRTM_IDL_COMPILER=rustorb-idl pip install --no-build-isolation .
