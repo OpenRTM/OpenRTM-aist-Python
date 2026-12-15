@@ -92,6 +92,8 @@ from InPortPushConnector import *
 from OutPort import *
 from PortCallBack import *
 from PortConnectListener import *
+from .ServiceTransport import *
+from .ServiceTransportSupport import *
 from CorbaPort import *
 from OutPortConnector import *
 from OutPortCorbaConsumerBase import *

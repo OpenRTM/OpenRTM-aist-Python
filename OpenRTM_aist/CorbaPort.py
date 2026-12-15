@@ -15,12 +15,23 @@
 #          Advanced Industrial Science and Technology (AIST), Japan
 #      All rights reserved.
 
-from omniORB import CORBA
+from omniORB import CORBA, PortableServer
 from omniORB import any
 
 
 import OpenRTM_aist
 import RTC
+import threading
+from builtins import any as _any
+
+
+class _ServiceState:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.active = False
+        self.connections = {}
+        self.consumer_settings = {}
+        self.provider_settings = {}
 
 
 ##
@@ -617,15 +628,193 @@ class CorbaPort(OpenRTM_aist.PortBase):
     # @param name The name of Port
     #
     # @endif
+    @staticmethod
+    def _serviceOptions(properties, role, instance, type_name):
+        result = OpenRTM_aist.Properties(prop=properties)
+        scoped = properties.findNode('service.' + role + '.' + instance)
+        if scoped is not None:
+            for name in scoped.propertyNames():
+                result.setProperty('service.' + name, scoped.getProperty(name))
+        result.setProperty('service.instance_name', instance)
+        result.setProperty('service.type_name', type_name)
+        return result
+
+    def serviceConnectionOptions(self, profile, role: str, instance: str, type_name: str):
+        """Resolve port defaults, saved selection, then connector overrides."""
+        state = self._service_state
+        options = self._serviceOptions(self._properties, role, instance, type_name)
+        settings = state.consumer_settings if role == 'consumer' else state.provider_settings
+        selected = settings.get((type_name, instance))
+        if selected is not None:
+            options.mergeProperties(selected)
+        overrides = OpenRTM_aist.Properties()
+        OpenRTM_aist.NVUtil.copyToProperties(overrides, profile.properties)
+        options.mergeProperties(self._serviceOptions(overrides, role, instance, type_name))
+        return options
+
+    def _setServiceInterface(self, role, instance, type_name, interface_type, properties):
+        if not interface_type or self.get_connector_profiles():
+            return False
+        state = self._service_state
+        holders = self._consumers if role == 'consumer' else self._providers
+        with state.lock:
+            if not _any(h.instanceName() == instance and h.typeName() == type_name for h in holders):
+                return False
+            properties = properties if properties is not None else OpenRTM_aist.Properties()
+            options = self._serviceOptions(properties, role, instance, type_name)
+            options.setProperty('service.interface_type', interface_type)
+            settings = state.consumer_settings if role == 'consumer' else state.provider_settings
+            settings[(type_name, instance)] = options
+        return True
+
+    def setConsumerInterface(self, instance_name: str, type_name: str,
+                             interface_type: str, properties=None) -> bool:
+        """Save provider creation settings for a registered RTC consumer."""
+        return self._setServiceInterface('consumer', instance_name, type_name, interface_type, properties)
+
+    def setProviderInterface(self, instance_name: str, type_name: str,
+                             interface_type: str, properties=None) -> bool:
+        """Save consumer creation settings for a registered RTC provider."""
+        return self._setServiceInterface('provider', instance_name, type_name, interface_type, properties)
+
+    def _getServiceInterface(self, role, instance, type_name):
+        holders = self._consumers if role == 'consumer' else self._providers
+        with self._service_state.lock:
+            if _any(h.instanceName() == instance and h.typeName() == type_name for h in holders):
+                profile = RTC.ConnectorProfile('', '', [], [])
+                return self.serviceConnectionOptions(profile, role, instance, type_name).getProperty(
+                    'service.interface_type', 'corba')
+        return ''
+
+    def getConsumerInterface(self, instance_name: str, type_name: str) -> str:
+        return self._getServiceInterface('consumer', instance_name, type_name)
+
+    def getProviderInterface(self, instance_name: str, type_name: str) -> str:
+        return self._getServiceInterface('provider', instance_name, type_name)
+
+    def isServiceConnection(self, profile) -> bool:
+        if len(profile.ports) != 1:
+            return False
+        for role, holders in (('consumer', self._consumers), ('provider', self._providers)):
+            for holder in holders:
+                options = self.serviceConnectionOptions(profile, role, holder.instanceName(), holder.typeName())
+                if options.getProperty('service.interface_type', 'corba') != 'corba':
+                    return True
+                if role == 'consumer' and options.getProperty('service.endpoint'):
+                    return True
+        return False
+
+    def connect(self, connector_profile):
+        if not connector_profile.ports:
+            connector_profile.ports = [self.getPortRef()]
+        return OpenRTM_aist.PortBase.connect(self, connector_profile)
+
+    def connectServices(self, profile):
+        state = self._service_state
+        with state.lock:
+            if state.connections:
+                return RTC.PRECONDITION_NOT_MET
+            connection = {'consumers': [], 'providers': []}
+            state.connections[profile.connector_id] = connection
+            try:
+                for holder in self._consumers:
+                    options = self.serviceConnectionOptions(
+                        profile, 'consumer', holder.instanceName(), holder.typeName())
+                    transport = options.getProperty('service.interface_type', 'corba')
+                    if transport == 'corba' and not options.getProperty('service.endpoint'):
+                        continue
+                    entry = {'holder': holder, 'original': holder._consumer.getObject(), 'adapter': None}
+                    connection['consumers'].append(entry)
+                    factory = OpenRTM_aist.ServiceProviderFactory.instance()
+                    adapter = factory.createObject(transport + ':' + holder.typeName())
+                    if adapter is None:
+                        adapter = factory.createObject(transport)
+                    entry['adapter'] = adapter
+                    if adapter is None or not adapter.init(options):
+                        raise RuntimeError('Cannot initialize generated service provider')
+                    reference = adapter.getObject()
+                    if CORBA.is_nil(reference):
+                        raise RuntimeError('Generated service provider returned nil')
+                    # Clear CorbaConsumer's cached local servant when rebinding.
+                    holder._consumer.releaseObject()
+                    if not holder._consumer.setObject(reference):
+                        raise RuntimeError('Incompatible generated service provider')
+                for holder in self._providers:
+                    options = self.serviceConnectionOptions(
+                        profile, 'provider', holder.instanceName(), holder.typeName())
+                    transport = options.getProperty('service.interface_type', 'corba')
+                    if transport == 'corba':
+                        continue
+                    entry = {'adapter': None}
+                    connection['providers'].append(entry)
+                    factory = OpenRTM_aist.ServiceConsumerFactory.instance()
+                    adapter = factory.createObject(transport + ':' + holder.typeName())
+                    if adapter is None:
+                        adapter = factory.createObject(transport)
+                    entry['adapter'] = adapter
+                    reference = OpenRTM_aist.Manager.instance().getORB().string_to_object(holder.ior())
+                    if adapter is None or not adapter.init(reference, options):
+                        raise RuntimeError('Cannot initialize generated service consumer')
+                if state.active:
+                    for entry in connection['providers']:
+                        if not entry['adapter'].activate():
+                            raise RuntimeError('Cannot activate generated service consumer')
+                return RTC.RTC_OK
+            except Exception:
+                self._rtcout.RTC_ERROR(OpenRTM_aist.Logger.print_exception())
+        self.disconnectServices(profile.connector_id)
+        return RTC.RTC_ERROR
+
+    def _destroyServiceAdapter(self, adapter, factory):
+        if adapter is None:
+            return
+        try:
+            adapter.shutdown()
+        except Exception:
+            self._rtcout.RTC_ERROR(OpenRTM_aist.Logger.print_exception())
+        finally:
+            try:
+                factory.deleteObject(adapter)
+            except Exception:
+                self._rtcout.RTC_ERROR(OpenRTM_aist.Logger.print_exception())
+
+    def disconnectServices(self, connector_id: str) -> bool:
+        with self._service_state.lock:
+            connection = self._service_state.connections.pop(connector_id, None)
+        if connection is None:
+            return False
+        # Do not hold the state lock while draining application calls.
+        for entry in connection['providers']:
+            if entry['adapter'] is not None:
+                try:
+                    entry['adapter'].deactivate()
+                except Exception:
+                    self._rtcout.RTC_ERROR(OpenRTM_aist.Logger.print_exception())
+        for entry in connection['consumers']:
+            consumer = entry['holder']._consumer
+            consumer.releaseObject()
+            if not CORBA.is_nil(entry['original']):
+                consumer.setObject(entry['original'])
+        for entry in connection['providers']:
+            self._destroyServiceAdapter(entry['adapter'], OpenRTM_aist.ServiceConsumerFactory.instance())
+        for entry in connection['consumers']:
+            self._destroyServiceAdapter(entry['adapter'], OpenRTM_aist.ServiceProviderFactory.instance())
+        return True
+
     def __init__(self, name: str) -> None:
         OpenRTM_aist.PortBase.__init__(self, name)
         self.addProperty("port.port_type", "CorbaPort")
         self._properties = OpenRTM_aist.Properties()
         self._providers = []
         self._consumers = []
+        self._service_state = _ServiceState()
         return
 
     def __del__(self, PortBase=OpenRTM_aist.PortBase) -> None:
+        state = getattr(self, "_service_state", None)
+        if state is not None:
+            for connector_id in list(state.connections):
+                self.disconnectServices(connector_id)
         PortBase.__del__(self)
 
     ##
@@ -808,10 +997,21 @@ class CorbaPort(OpenRTM_aist.PortBase):
     # void CorbaPort::activateInterfaces()
 
     def activateInterfaces(self) -> None:
-        for provider in self._providers:
-            provider.activate()
-
-        return
+        state = self._service_state
+        with state.lock:
+            already_active = state.active
+            state.active = True
+        try:
+            for provider in self._providers:
+                provider.activate()
+            if not already_active:
+                for connection in list(state.connections.values()):
+                    for entry in connection['providers']:
+                        if not entry['adapter'].activate():
+                            raise RuntimeError('Cannot activate generated service consumer')
+        except Exception:
+            self.deactivateInterfaces()
+            raise
 
     ##
     # @if jp
@@ -832,10 +1032,15 @@ class CorbaPort(OpenRTM_aist.PortBase):
     # void CorbaPort::deactivateInterfaces()
 
     def deactivateInterfaces(self) -> None:
+        state = self._service_state
+        # Middleware must drain calls before its RTC servant is deactivated.
+        for connection in list(state.connections.values()):
+            for entry in connection['providers']:
+                entry['adapter'].deactivate()
         for provider in self._providers:
             provider.deactivate()
-
-        return
+        with state.lock:
+            state.active = False
 
     ##
     # @if jp
@@ -928,6 +1133,14 @@ class CorbaPort(OpenRTM_aist.PortBase):
 
         if returnvalue != RTC.RTC_OK:
             return returnvalue
+
+        with self._service_state.lock:
+            if self._service_state.connections:
+                return RTC.PRECONDITION_NOT_MET
+        if self.isServiceConnection(connector_profile):
+            if self.get_connector_profiles():
+                return RTC.PRECONDITION_NOT_MET
+            return RTC.RTC_OK
 
         properties = []
         for provider in self._providers:
@@ -1092,6 +1305,15 @@ class CorbaPort(OpenRTM_aist.PortBase):
 
     def subscribeInterfaces(self, connector_profile):
         self._rtcout.RTC_TRACE("subscribeInterfaces()")
+        if self.isServiceConnection(connector_profile):
+            if self.get_connector_profiles():
+                return RTC.PRECONDITION_NOT_MET
+            if self._publishInterfaces() != RTC.RTC_OK:
+                return RTC.RTC_ERROR
+            return self.connectServices(connector_profile)
+        with self._service_state.lock:
+            if self._service_state.connections:
+                return RTC.PRECONDITION_NOT_MET
         nv = connector_profile.properties
 
         strict = False  # default is "best_effort"
@@ -1153,6 +1375,10 @@ class CorbaPort(OpenRTM_aist.PortBase):
 
     def unsubscribeInterfaces(self, connector_profile) -> None:
         self._rtcout.RTC_TRACE("unsubscribeInterfaces()")
+        if self.disconnectServices(connector_profile.connector_id):
+            return
+        if self.isServiceConnection(connector_profile):
+            return
         nv = connector_profile.properties
 
         for consumer in self._consumers:
@@ -1434,6 +1660,8 @@ class CorbaPort(OpenRTM_aist.PortBase):
             try:
                 OpenRTM_aist.Manager.instance().getPOA(
                 ).activate_object_with_id(self._oid, self._servant)
+            except PortableServer.POA.ObjectAlreadyActive:
+                pass
             except BaseException:
                 print(OpenRTM_aist.Logger.print_exception())
             return
