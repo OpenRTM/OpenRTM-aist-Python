@@ -113,4 +113,4 @@ class CaoBackend:
         self.robot.Execute('DriveEx', args)
 
     def speedCartesian(self, ratio):
-        self.robot.Speed(-1, self.variant(self.com.VT_R4, float(ratio)))
+        self.robot.Speed(-1, float(ratio))
