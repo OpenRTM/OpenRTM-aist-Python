@@ -180,3 +180,13 @@ CAOオブジェクト自体はワーカー上のMTAで生成する。
 モックは移動端点だけを模擬し、関節移動後の順運動学・手先移動後の逆運動学は提供しない。
 
 この移植の自動テストはモックとCOM APIのテスト用オブジェクトを使用し、実機への接続・移動は行わない。
+
+## ROS2アクション
+
+C++版PR #1256のアクション追加（参照コミット
+`332864b9c365e71b6a7e288d4d8c5b63b05ebd23`）に対応する。
+`ROS2Action`のFibonacciアクションは、Commands ConsumerとNotifications Providerを
+同じCorbaPortへ登録し、`service.interface_type: ros2_action`で接続する。
+ゴール送信・キャンセルと、非同期のフィードバック・結果通知を扱う。
+ROS2サービスと実行環境を共有し、ROS2Transportのトピック通信と併用できる。
+詳細と実行例は[ROS2Action/README.md](ROS2Action/README.md)を参照する。
