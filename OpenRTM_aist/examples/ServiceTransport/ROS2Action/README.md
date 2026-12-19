@@ -80,3 +80,33 @@ Python版は既存ROS2サービスアダプターと同じrclpyノード、execu
 サービス／アクションが先なら専用Contextを作る。最後の利用者だけが所有リソースを解放する。
 アクションだけを切断しても、トピックとサービスの通信は継続する。
 C++版のFast DDS端点実装とは異なるが、IDL・設定・RTC側の操作は共通になる。
+
+
+## 共通化とRotateAbsolute
+
+C++版参照: `e32f34a11f380ae2073e625741cd5c2126cd7c06`。
+ActionSession、ActionProvider、ActionConsumerを共通化した。
+Traitsはaction_type()、operation、valid_goal(value)、goal(action, value)、
+feedback(message)、result(message)、valid_feedback(value)、valid_result(value)を定義する。
+UUID、受理待ち、キャンセル、通知キュー、停止処理を再利用できる。
+型・pair・endpointごとにSessionを区別する。Fibonacciの既存設定は維持する。
+
+RotateAbsoluteTraitsはturtlesim/action/RotateAbsoluteに対応する。
+要求theta、通知remaining、結果deltaはfloat32。thetaのNaNと無限大は拒否する。
+ROS2RotateAbsoluteActionTransportInitで以下のキーを登録する。
+
+- ros2_action:ROS2ActionInterop::RotateCommands
+- ros2_action:ROS2ActionInterop::RotateNotifications
+
+```bash
+source /opt/ros/jazzy/setup.bash
+omniidl -bpython RotateAbsoluteAction.idl
+# 別端末で起動
+ros2 run turtlesim turtlesim_node
+python3 RotateAbsoluteActionDemo.py --endpoint /turtle1/rotate_absolute --theta 1.57
+```
+
+設定キーとライフサイクルはFibonacciと同じ。
+rotate(theta)でUUIDを受け取り、cancel(goal_id)でキャンセルを要求する。
+feedback(goal_id, remaining)、result(goal_id, status, delta)へ通知する。
+GUIサンプルは実際のturtlesimを起動して使用する。

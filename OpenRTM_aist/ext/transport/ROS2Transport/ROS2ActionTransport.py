@@ -1,4 +1,4 @@
-"""Fibonacci action client for the CorbaPort service transport factories.
+"""Typed action clients for the CorbaPort service transport factories.
 
 The IDL and factory keys match the C++ ROS2FibonacciActionTransport example.
 ROS callbacks only enqueue notifications; RTC code runs on a separate worker.
@@ -32,6 +32,40 @@ def _wait(future, timeout):
         raise
     except Exception as exc:
         raise CORBA.COMM_FAILURE() from exc
+
+
+class FibonacciTraits:
+    operation = 'send_goal'
+
+    @staticmethod
+    def action_type():
+        from action_tutorials_interfaces.action import Fibonacci
+        return Fibonacci
+
+    valid_goal = staticmethod(lambda value: 1 <= value <= 46)
+    goal = staticmethod(lambda action, value: action.Goal(order=value))
+    feedback = staticmethod(lambda value: list(value.partial_sequence))
+    result = staticmethod(lambda value: list(value.sequence))
+    valid_feedback = valid_result = staticmethod(lambda value: len(value) <= 47)
+
+
+class RotateAbsoluteTraits:
+    operation = 'rotate'
+
+    @staticmethod
+    def action_type():
+        from turtlesim.action import RotateAbsolute
+        return RotateAbsolute
+
+    @staticmethod
+    def valid_goal(value):
+        import math
+        return math.isfinite(value)
+
+    goal = staticmethod(lambda action, value: action.Goal(theta=value))
+    feedback = staticmethod(lambda value: value.remaining)
+    result = staticmethod(lambda value: value.delta)
+    valid_feedback = valid_result = staticmethod(lambda value: True)
 
 
 class _Pending:
@@ -81,11 +115,12 @@ def _callback_group():
 
 
 class _Session:
-    def __init__(self, endpoint):
-        from action_tutorials_interfaces.action import Fibonacci
+    def __init__(self, endpoint, traits=None):
+        traits = traits or FibonacciTraits
+        self.traits = traits
         from rclpy.action import ActionClient
 
-        self.action_type = Fibonacci
+        self.action_type = traits.action_type()
         self.lock = threading.Condition(threading.RLock())
         self.commands = threading.RLock()
         self.claims = set()
@@ -95,7 +130,7 @@ class _Session:
         self.runtime = _Runtime.acquire()
         try:
             self.callbacks = _callback_group()
-            self.client = ActionClient(self.runtime.node, Fibonacci, endpoint,
+            self.client = ActionClient(self.runtime.node, self.action_type, endpoint,
                                        callback_group=self.callbacks)
         except Exception:
             self.runtime.release()
@@ -169,7 +204,7 @@ class _Session:
     def send(self, order, timeout):
         from unique_identifier_msgs.msg import UUID
 
-        if not 1 <= order <= 46:
+        if not self.traits.valid_goal(order):
             raise CORBA.BAD_PARAM()
         with self.commands:
             with self.lock:
@@ -182,7 +217,7 @@ class _Session:
                 if not self.client.wait_for_server(timeout_sec=timeout):
                     raise CORBA.TRANSIENT()
                 future = self.client.send_goal_async(
-                    self.action_type.Goal(order=order),
+                    self.traits.goal(self.action_type, order),
                     feedback_callback=lambda msg: self._feedback(current, msg),
                     goal_uuid=UUID(uuid=list(current.uuid_bytes)))
                 future.add_done_callback(lambda done: self._accepted(current, done))
@@ -235,16 +270,16 @@ class _Session:
             self.lock.notify()
 
     def _feedback(self, pending, message):
-        values = list(message.feedback.partial_sequence)
-        if bytes(message.goal_id.uuid) != pending.uuid_bytes or len(values) > 47:
+        values = self.traits.feedback(message.feedback)
+        if bytes(message.goal_id.uuid) != pending.uuid_bytes or not self.traits.valid_feedback(values):
             return
         self._enqueue(pending, 'feedback', values)
 
     def _result(self, pending, future):
         try:
             response = future.result()
-            values = list(response.result.sequence)
-            if len(values) > 47:
+            values = self.traits.result(response.result)
+            if not self.traits.valid_result(values):
                 raise CORBA.MARSHAL()
             self._enqueue(pending, 'result', response.status, values)
         except Exception:
@@ -266,16 +301,16 @@ class _Session:
                 _log.exception('Action RTC notification failed')
 
 
-def _claim(properties, kind):
+def _claim(properties, kind, traits=None):
     endpoint = properties.getProperty('service.endpoint')
     pair = properties.getProperty('service.action_pair')
     if not endpoint.startswith('/') or not pair:
         raise CORBA.BAD_PARAM()
-    key = (pair, endpoint)
+    key = (pair, endpoint) if traits is None else (traits, pair, endpoint)
     with _sessions_lock:
         session = _sessions.get(key)
         if session is None:
-            session = _Session(endpoint)
+            session = _Session(endpoint) if traits is None else _Session(endpoint, traits)
             _sessions[key] = session
         if kind in session.claims:
             raise CORBA.BAD_PARAM()
@@ -292,9 +327,10 @@ def _release(key, session, kind):
 
 
 class _Provider(rtm.ServiceProviderBase):
-    def __init__(self, skeleton):
+    def __init__(self, skeleton, traits=None):
         super().__init__()
         self.skeleton = skeleton
+        self.traits = traits
         self.session = None
 
     def __del__(self):
@@ -307,7 +343,7 @@ class _Provider(rtm.ServiceProviderBase):
             if not text.isascii() or not text.isdigit() or not 1 <= int(text) <= 60000:
                 return False
             timeout = int(text) / 1000.0
-            self.key, self.session = _claim(properties, 'commands')
+            self.key, self.session = _claim(properties, 'commands', self.traits)
             session = self.session
 
             class Commands(self.skeleton):
@@ -317,6 +353,8 @@ class _Provider(rtm.ServiceProviderBase):
                 def cancel(self, goal_id):
                     return session.cancel(goal_id, timeout)
 
+            if self.traits is not None and self.traits.operation != 'send_goal':
+                setattr(Commands, self.traits.operation, Commands.send_goal)
             self.activateServant(Commands())
             return True
         except Exception:
@@ -335,8 +373,9 @@ class _Provider(rtm.ServiceProviderBase):
 
 
 class _Consumer(rtm.ServiceConsumerBase):
-    def __init__(self, interface):
+    def __init__(self, interface, traits=None):
         super().__init__(interface)
+        self.traits = traits
         self.session = None
 
     def __del__(self):
@@ -347,7 +386,7 @@ class _Consumer(rtm.ServiceConsumerBase):
         try:
             if not self.bindTarget(target):
                 return False
-            self.key, self.session = _claim(properties, 'notifications')
+            self.key, self.session = _claim(properties, 'notifications', self.traits)
             return True
         except Exception:
             self.shutdown()
@@ -381,3 +420,21 @@ def ROS2FibonacciActionTransportInit(manager=None):
     rtm.ServiceConsumerFactory.instance().addFactory(
         'ros2_action:ROS2ActionInterop::FibonacciNotifications',
         lambda: _Consumer(ROS2ActionInterop.FibonacciNotifications))
+
+
+def ROS2RotateAbsoluteActionTransportInit(manager=None):
+    import RotateAbsoluteAction_idl  # noqa: F401
+    import ROS2ActionInterop
+    import ROS2ActionInterop__POA
+
+    rtm.ServiceProviderFactory.instance().addFactory(
+        'ros2_action:ROS2ActionInterop::RotateCommands',
+        lambda: _Provider(ROS2ActionInterop__POA.RotateCommands, RotateAbsoluteTraits))
+    rtm.ServiceConsumerFactory.instance().addFactory(
+        'ros2_action:ROS2ActionInterop::RotateNotifications',
+        lambda: _Consumer(ROS2ActionInterop.RotateNotifications, RotateAbsoluteTraits))
+
+
+ActionSession = _Session
+ActionProvider = _Provider
+ActionConsumer = _Consumer
