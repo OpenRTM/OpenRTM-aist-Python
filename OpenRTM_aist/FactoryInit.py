@@ -32,6 +32,7 @@ def FactoryInit() -> None:
     OpenRTM_aist.PublisherPeriodicInit()
 
     # Providers/Consumer
+    OpenRTM_aist.ServiceTransportInit()
     OpenRTM_aist.InPortCorbaCdrProviderInit()
     OpenRTM_aist.InPortCorbaCdrConsumerInit()
     OpenRTM_aist.OutPortCorbaCdrConsumerInit()

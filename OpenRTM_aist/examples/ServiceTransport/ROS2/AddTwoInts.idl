@@ -1,0 +1,7 @@
+module ROS2Interop
+{
+  interface AddTwoIntsService
+  {
+    long long add(in long long a, in long long b);
+  };
+};
