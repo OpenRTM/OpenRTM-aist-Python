@@ -110,3 +110,48 @@ python3 RotateAbsoluteActionDemo.py --endpoint /turtle1/rotate_absolute --theta 
 rotate(theta)でUUIDを受け取り、cancel(goal_id)でキャンセルを要求する。
 feedback(goal_id, remaining)、result(goal_id, status, delta)へ通知する。
 GUIサンプルは実際のturtlesimを起動して使用する。
+
+
+## RTCをROS2アクションサーバーとして公開する
+
+C++版参照コミット: `119f6395e9ee1b5c455fc4cb92540e75efeb2acc`。
+`FibonacciServerCommands`のProviderと`FibonacciNotifications`のConsumerをRTC側へ登録する。
+前者のaccept(goal_id, order)で受理を判断し、cancel(goal_id)でキャンセルを判断する。
+計算はRTCのワーカーなどで非同期に行い、後者のfeedback()/result()を呼ぶ。
+accept()が戻る前の通知にも対応する。
+
+`ROS2FibonacciActionServerTransportInit`で以下を登録する。
+
+- ServiceProviderFactory: ros2_action_server:ROS2ActionInterop::FibonacciNotifications
+- ServiceConsumerFactory: ros2_action_server:ROS2ActionInterop::FibonacciServerCommands
+
+```text
+service.interface_type: ros2_action_server
+service.endpoint: /fibonacci
+service.action_pair: unique-server-pair
+```
+
+要求／通知のpairとendpointを一致させる。クライアント側とは別のSessionを使う。
+同じ型・pair・endpointの同じ役割の重複登録は拒否する。
+1つのSessionで実行できるゴールは1件で、結果キャッシュは128件に制限する。
+不明なUUIDの結果要求はstatus=0、実行中の結果要求は完了まで保留する。
+ROS2のUUID・時刻・全ゴール指定のキャンセルに対応し、状態トピックも公開する。
+resultの状態は4/5/6のみ、Fibonacciの通知列は47要素までとする。
+
+停止時は新規受付を停止し、処理中の要求を待ち、未完了ゴールにRTC側のcancel()を呼ぶ。
+保留中の結果要求にはstatus=6と空列を返し、応答送信が終わってから端点を解放する。
+停止後のRTC通知はBAD_INV_ORDERとなる。同じ接続を再活性化できる。
+RTCのaccept/cancelは有限時間で戻り、自分のポートを停止・切断しないこと。
+RTC側の計算ワーカーはアプリケーションが管理し、終了時にstop/joinする。
+
+```bash
+source /opt/ros/jazzy/setup.bash
+omniidl -bpython FibonacciAction.idl
+python3 FibonacciActionServerDemo.py --endpoint /fibonacci --duration 60
+# 別端末の通常のROS2環境で実行
+ros2 action send_goal /fibonacci action_tutorials_interfaces/action/Fibonacci '{order: 5}' --feedback
+```
+
+サンプルはorder=6で中断、order=7で拒否を実演する。
+Python版はrclpyで標準アクションサービス／トピックを作るため、C++版のFast DDS端点実装とは異なる。
+サーバー用ServerSession/ServerProvider/ServerConsumerとTraitsで通信・状態管理と型変換を分離する。
