@@ -1,7 +1,15 @@
-module ROS2Interop
-{
-  interface AddTwoIntsService
-  {
+/** @file AddTwoInts.idl
+ * @brief サービス相互運用サンプルの要求と応答のIDL定義。
+ */
+/** @brief 要求と応答の型をまとめる名前空間。 */
+module ROS2Interop {
+  /** @brief ROS2のAddTwoIntsServiceに対応する操作。 */
+  interface AddTwoIntsService {
+    /** @brief 2つの符号付き64ビット整数を加算する。
+     * @param[in] a 加算する第1整数。
+     * @param[in] b 加算する第2整数。
+     * @return 加算結果。
+     */
     long long add(in long long a, in long long b);
   };
 };

@@ -1,13 +1,35 @@
+/** @file RotateAbsoluteAction.idl
+ * @brief RTCとROS2アクションの間の要求・通知インターフェース。
+ */
 module ROS2ActionInterop
 {
+  /** @brief RotateCommandsの要求または通知操作。 */
   interface RotateCommands
   {
+    /** @brief 絶対角度の回転ゴールを送信する。
+     * @param[in] theta 有限の絶対角度（rad）。
+     * @return 受理済みゴールの32桁16進UUID文字列。
+     */
     string rotate(in float theta);
+    /** @brief ゴールのキャンセルを要求または判断する。
+     * @param[in] goal_id ゴールのUUID文字列。
+     * @return 要求を受理した場合は真。
+     */
     boolean cancel(in string goal_id);
   };
+  /** @brief RotateNotificationsの要求または通知操作。 */
   interface RotateNotifications
   {
+    /** @brief ゴールの途中経過を通知する。
+     * @param[in] goal_id ゴールのUUID文字列。
+     * @param[in] remaining 残り回転角（rad）。
+     */
     void feedback(in string goal_id, in float remaining);
+    /** @brief ゴールの最終状態と結果を通知する。
+     * @param[in] goal_id ゴールのUUID文字列。
+     * @param[in] status 最終状態（成功4、キャンセル5、中断6）。
+     * @param[in] delta 実際の回転量（rad）。
+     */
     void result(in string goal_id, in long status, in float delta);
   };
 };

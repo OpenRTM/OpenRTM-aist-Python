@@ -1,9 +1,20 @@
+##
+# @file OrinPose.py
+# @brief サービス相互運用のOrin Poseを実装する。
+#
 """SI / RC8 T-pose conversions matching the C++ ORiN2 prototype."""
 
 from dataclasses import dataclass, field
 import math
 
 
+##
+# @if jp
+# @class CartesianPose
+# @brief 3行4列のSI単位姿勢行列とRC8のFigを保持する姿勢データ。
+# @else
+# @brief Provide the Cartesian Pose implementation.
+# @endif
 @dataclass
 class CartesianPose:
     matrix: list = field(default_factory=lambda: [[1., 0., 0., 0.],
@@ -12,6 +23,14 @@ class CartesianPose:
     figure: int = 0
 
 
+##
+# @if jp
+# @brief 姿勢の行列形状、有限値、正規直交性、右手系とFigの範囲を検証する。
+# @param pose 直交姿勢の行列と姿勢フラグ。
+# @exception ValueError 入力の形状、範囲または有限値の条件を満たさない。
+# @else
+# @brief Perform validate Pose for this service adapter.
+# @endif
 def validatePose(pose):
     r = pose.matrix
     if len(r) != 3 or any(len(row) != 4 for row in r):
@@ -34,6 +53,14 @@ def validatePose(pose):
         raise ValueError('structFlag must be an RC8 Fig or 0xffffffff for -1')
 
 
+##
+# @if jp
+# @brief SI単位の姿勢をRC8のmm単位の10要素T姿勢へ変換する。
+# @param pose 直交姿勢の行列と姿勢フラグ。
+# @return mm単位の位置と姿勢軸とFigを含む10要素列。
+# @else
+# @brief Perform to RC8 Transform for this service adapter.
+# @endif
 def toRC8Transform(pose):
     validatePose(pose)
     return ([pose.matrix[i][3] * 1000. for i in range(3)]
@@ -42,6 +69,15 @@ def toRC8Transform(pose):
             + [-1. if pose.figure == 0xffffffff else float(pose.figure)])
 
 
+##
+# @if jp
+# @brief RC8の10要素T姿勢を検証してSI単位の姿勢へ変換する。
+# @param value RC8の位置・姿勢軸・Figを持つ10要素列。
+# @return SI単位のCartesianPose。
+# @exception ValueError 入力の形状、範囲または有限値の条件を満たさない。
+# @else
+# @brief Perform from RC8 Transform for this service adapter.
+# @endif
 def fromRC8Transform(value):
     if len(value) != 10 or not all(math.isfinite(v) for v in value):
         raise ValueError('Expected ten finite RC8 transform values')
@@ -57,10 +93,27 @@ def fromRC8Transform(value):
     return pose
 
 
+##
+# @if jp
+# @brief 検証済み姿勢からCAOの絶対T姿勢コマンドを生成する。
+# @param pose 直交姿勢の行列と姿勢フラグ。
+# @return CAOへ渡すT姿勢コマンド文字列。
+# @else
+# @brief Perform cartesian Command for this service adapter.
+# @endif
 def cartesianCommand(pose):
     return '@0 T(' + ','.join(format(v, '.17g') for v in toRC8Transform(pose)) + ')'
 
 
+##
+# @if jp
+# @brief 6軸の相対関節角からCAOのDriveExコマンドを生成する。
+# @param degrees 6軸の関節角または相対角度（deg）。
+# @return CAOの相対関節操作へ渡すコマンド文字列。
+# @exception ValueError 入力の形状、範囲または有限値の条件を満たさない。
+# @else
+# @brief Perform relative Joint Command for this service adapter.
+# @endif
 def relativeJointCommand(degrees):
     if len(degrees) != 6 or not all(math.isfinite(v) for v in degrees):
         raise ValueError('Expected six finite joint deltas')

@@ -1,3 +1,7 @@
+##
+# @file FibonacciActionServerDemo.py
+# @brief RTCのFibonacci実装をROS2クライアントへ公開するサンプル。
+#
 """Expose an RTC Fibonacci implementation to external ROS2 action clients."""
 import argparse
 import time
@@ -7,6 +11,12 @@ from FibonacciActionServer import FibonacciActionServer
 from ROS2FibonacciActionServerTransport import ROS2FibonacciActionServerTransportInit
 
 
+##
+# @if jp
+# @brief 引数を読み取りサンプルの接続・実行・終了処理を行う
+# @else
+# @brief Configure, run and clean up the demonstration.
+# @endif
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--endpoint', default='/fibonacci')

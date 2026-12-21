@@ -1,3 +1,7 @@
+##
+# @file SimpleServiceDemo.py
+# @brief サービス相互運用のSimple Service Demoを実装する。
+#
 """Run after ``omniidl -bpython ServiceInterop.idl`` in this directory."""
 
 import sys
@@ -8,11 +12,32 @@ import RTC
 from LoopbackServiceTransport import LoopbackServiceTransportInit
 
 
+##
+# @if jp
+# @class Echo
+# @brief 文字列の要求と応答を実装するサンプルまたは検証用Servant。
+# @else
+# @brief Provide the Echo implementation.
+# @endif
 class Echo(Interop__POA.EchoService):
+    ##
+    # @if jp
+    # @brief 受信文字列をサンプル実装または外部のEcho受付へ渡し応答を返す。
+    # @param value 呼び出し対象へ渡す要求値。
+    # @return 呼び出し先の操作結果または検証用の生成物。
+    # @else
+    # @brief Perform echo for this service adapter.
+    # @endif
     def echo(self, value):
         return 'echo:' + value
 
 
+##
+# @if jp
+# @brief サンプルの接続と呼び出しを実行して終了時に資源を解放する。
+# @else
+# @brief Perform main for this service adapter.
+# @endif
 def main():
     manager = rtm.Manager.init([sys.argv[0], '-o', 'naming.enable:NO',
                                 '-o', 'logger.enable:NO', '-o', 'manager.shutdown_auto:NO',

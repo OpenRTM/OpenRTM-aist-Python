@@ -25,7 +25,20 @@ import threading
 from builtins import any as _any
 
 
+##
+# @if jp
+# @class _ServiceState
+# @brief CorbaPortの生成設定と接続ごとのアダプター所有情報を保持する状態。
+# @else
+# @brief Provide the Service State implementation.
+# @endif
 class _ServiceState:
+    ##
+    # @if jp
+    # @brief 状態、同期機構と通信資源の所有情報を初期化する。
+    # @else
+    # @brief Perform init for this service adapter.
+    # @endif
     def __init__(self):
         self.lock = threading.RLock()
         self.active = False
@@ -616,17 +629,14 @@ class CorbaPort(OpenRTM_aist.PortBase):
 
     ##
     # @if jp
-    # @brief コンストラクタ
-    #
-    # @param self
-    # @param name Port の名前
-    #
+    # @brief 共通設定へ役割・インスタンス別設定と型情報を適用する。
+    # @param properties 接続先や通信方式を含むアダプター設定。
+    # @param role consumerまたはproviderの役割。
+    # @param instance インターフェースのインスタンス名。
+    # @param type_name 登録済みのサービス型名。
+    # @return インスタンス別設定と型情報を適用したProperties。
     # @else
-    #
-    # @brief Constructor
-    #
-    # @param name The name of Port
-    #
+    # @brief Perform service Options for this service adapter.
     # @endif
     @staticmethod
     def _serviceOptions(properties, role, instance, type_name):
@@ -639,6 +649,17 @@ class CorbaPort(OpenRTM_aist.PortBase):
         result.setProperty('service.type_name', type_name)
         return result
 
+    ##
+    # @if jp
+    # @brief ポート既定値、保存済み選択、コネクタ上書きの順に接続設定を解決する。
+    # @param profile 接続先と設定を含むConnectorProfile。
+    # @param role consumerまたはproviderの役割。
+    # @param instance インターフェースのインスタンス名。
+    # @param type_name 登録済みのサービス型名。
+    # @return 保存済み設定とコネクタ上書きを適用したProperties。
+    # @else
+    # @brief Resolve port defaults, saved selection, then connector overrides.
+    # @endif
     def serviceConnectionOptions(self, profile, role: str, instance: str, type_name: str):
         """Resolve port defaults, saved selection, then connector overrides."""
         state = self._service_state
@@ -652,6 +673,18 @@ class CorbaPort(OpenRTM_aist.PortBase):
         options.mergeProperties(self._serviceOptions(overrides, role, instance, type_name))
         return options
 
+    ##
+    # @if jp
+    # @brief 未接続の登録済みインターフェースに生成方式と接続設定を保存する。
+    # @param role consumerまたはproviderの役割。
+    # @param instance インターフェースのインスタンス名。
+    # @param type_name 登録済みのサービス型名。
+    # @param interface_type サービスの型または通信方式の識別子。
+    # @param properties 接続先や通信方式を含むアダプター設定。
+    # @return 未接続かつ登録済みのインターフェースへ設定できた場合は真。
+    # @else
+    # @brief Perform set Service Interface for this service adapter.
+    # @endif
     def _setServiceInterface(self, role, instance, type_name, interface_type, properties):
         if not interface_type or self.get_connector_profiles():
             return False
@@ -667,16 +700,48 @@ class CorbaPort(OpenRTM_aist.PortBase):
             settings[(type_name, instance)] = options
         return True
 
+    ##
+    # @if jp
+    # @brief RTC Consumer用に生成するProviderの方式と設定を保存する。
+    # @param instance_name インターフェースの登録インスタンス名。
+    # @param type_name 登録済みのサービス型名。
+    # @param interface_type サービスの型または通信方式の識別子。
+    # @param properties 接続先や通信方式を含むアダプター設定。
+    # @return 設定を保存できた場合は真。接続中または未登録なら偽。
+    # @else
+    # @brief Save provider creation settings for a registered RTC consumer.
+    # @endif
     def setConsumerInterface(self, instance_name: str, type_name: str,
                              interface_type: str, properties=None) -> bool:
         """Save provider creation settings for a registered RTC consumer."""
         return self._setServiceInterface('consumer', instance_name, type_name, interface_type, properties)
 
+    ##
+    # @if jp
+    # @brief RTC Provider用に生成するConsumerの方式と設定を保存する。
+    # @param instance_name インターフェースの登録インスタンス名。
+    # @param type_name 登録済みのサービス型名。
+    # @param interface_type サービスの型または通信方式の識別子。
+    # @param properties 接続先や通信方式を含むアダプター設定。
+    # @return 設定を保存できた場合は真。接続中または未登録なら偽。
+    # @else
+    # @brief Save consumer creation settings for a registered RTC provider.
+    # @endif
     def setProviderInterface(self, instance_name: str, type_name: str,
                              interface_type: str, properties=None) -> bool:
         """Save consumer creation settings for a registered RTC provider."""
         return self._setServiceInterface('provider', instance_name, type_name, interface_type, properties)
 
+    ##
+    # @if jp
+    # @brief 登録済みインターフェースに保存された通信方式を取得する。
+    # @param role consumerまたはproviderの役割。
+    # @param instance インターフェースのインスタンス名。
+    # @param type_name 登録済みのサービス型名。
+    # @return 保存された通信方式。既定はcorba、未登録なら空文字列。
+    # @else
+    # @brief Perform get Service Interface for this service adapter.
+    # @endif
     def _getServiceInterface(self, role, instance, type_name):
         holders = self._consumers if role == 'consumer' else self._providers
         with self._service_state.lock:
@@ -686,12 +751,38 @@ class CorbaPort(OpenRTM_aist.PortBase):
                     'service.interface_type', 'corba')
         return ''
 
+    ##
+    # @if jp
+    # @brief RTC Consumer用に保存された通信方式を取得する。
+    # @param instance_name インターフェースの登録インスタンス名。
+    # @param type_name 登録済みのサービス型名。
+    # @return 保存された通信方式。既定はcorba、未登録なら空文字列。
+    # @else
+    # @brief Perform get Consumer Interface for this service adapter.
+    # @endif
     def getConsumerInterface(self, instance_name: str, type_name: str) -> str:
         return self._getServiceInterface('consumer', instance_name, type_name)
 
+    ##
+    # @if jp
+    # @brief RTC Provider用に保存された通信方式を取得する。
+    # @param instance_name インターフェースの登録インスタンス名。
+    # @param type_name 登録済みのサービス型名。
+    # @return 保存された通信方式。既定はcorba、未登録なら空文字列。
+    # @else
+    # @brief Perform get Provider Interface for this service adapter.
+    # @endif
     def getProviderInterface(self, instance_name: str, type_name: str) -> str:
         return self._getServiceInterface('provider', instance_name, type_name)
 
+    ##
+    # @if jp
+    # @brief 相手ポートを指定しないアダプター生成用の接続か判定する。
+    # @param profile 接続先と設定を含むConnectorProfile。
+    # @return アダプターを生成する接続の場合は真。
+    # @else
+    # @brief Perform is Service Connection for this service adapter.
+    # @endif
     def isServiceConnection(self, profile) -> bool:
         if len(profile.ports) != 1:
             return False
@@ -704,11 +795,27 @@ class CorbaPort(OpenRTM_aist.PortBase):
                     return True
         return False
 
+    ##
+    # @if jp
+    # @brief 相手ポートが未指定なら自ポートを補って接続する。
+    # @param connector_profile 接続先と設定を含むConnectorProfile。
+    # @return 接続処理の結果コードと更新されたConnectorProfile。
+    # @else
+    # @brief Perform connect for this service adapter.
+    # @endif
     def connect(self, connector_profile):
         if not connector_profile.ports:
             connector_profile.ports = [self.getPortRef()]
         return OpenRTM_aist.PortBase.connect(self, connector_profile)
 
+    ##
+    # @if jp
+    # @brief 型別または汎用ファクトリーからアダプターを生成し参照を接続する。
+    # @param profile 接続先と設定を含むConnectorProfile。
+    # @return 接続処理のRTC結果コード。失敗時は生成済み資源を巻き戻す。
+    # @else
+    # @brief Perform connect Services for this service adapter.
+    # @endif
     def connectServices(self, profile):
         state = self._service_state
         with state.lock:
@@ -765,6 +872,14 @@ class CorbaPort(OpenRTM_aist.PortBase):
         self.disconnectServices(profile.connector_id)
         return RTC.RTC_ERROR
 
+    ##
+    # @if jp
+    # @brief アダプターを停止して対応するファクトリーから破棄する。
+    # @param adapter 停止して破棄するアダプター。
+    # @param factory アダプターを登録したファクトリー。
+    # @else
+    # @brief Perform destroy Service Adapter for this service adapter.
+    # @endif
     def _destroyServiceAdapter(self, adapter, factory):
         if adapter is None:
             return
@@ -778,6 +893,14 @@ class CorbaPort(OpenRTM_aist.PortBase):
             except Exception:
                 self._rtcout.RTC_ERROR(OpenRTM_aist.Logger.print_exception())
 
+    ##
+    # @if jp
+    # @brief 外部受付を停止しRTC参照を復元して接続の生成物を解放する。
+    # @param connector_id 切断するコネクタの識別子。
+    # @return 対象接続を解放した場合は真。未登録なら偽。
+    # @else
+    # @brief Perform disconnect Services for this service adapter.
+    # @endif
     def disconnectServices(self, connector_id: str) -> bool:
         with self._service_state.lock:
             connection = self._service_state.connections.pop(connector_id, None)
@@ -801,6 +924,20 @@ class CorbaPort(OpenRTM_aist.PortBase):
             self._destroyServiceAdapter(entry['adapter'], OpenRTM_aist.ServiceProviderFactory.instance())
         return True
 
+    ##
+    # @if jp
+    # @brief コンストラクタ
+    #
+    # @param self
+    # @param name Port の名前
+    #
+    # @else
+    #
+    # @brief Constructor
+    #
+    # @param name The name of Port
+    #
+    # @endif
     def __init__(self, name: str) -> None:
         OpenRTM_aist.PortBase.__init__(self, name)
         self.addProperty("port.port_type", "CorbaPort")
@@ -810,6 +947,13 @@ class CorbaPort(OpenRTM_aist.PortBase):
         self._service_state = _ServiceState()
         return
 
+    ##
+    # @if jp
+    # @brief 所有している通信資源と参照を解放する。
+    # @param PortBase 破棄時に使用するポート基底クラス。
+    # @else
+    # @brief Perform del for this service adapter.
+    # @endif
     def __del__(self, PortBase=OpenRTM_aist.PortBase) -> None:
         state = getattr(self, "_service_state", None)
         if state is not None:
