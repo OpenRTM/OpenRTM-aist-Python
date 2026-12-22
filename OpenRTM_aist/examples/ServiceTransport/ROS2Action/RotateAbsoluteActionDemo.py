@@ -44,27 +44,25 @@ def main():
         ##
         # @if jp
         # @brief ゴールに対応する途中経過を通知する
-        # @param goal_id 対応するゴールのUUID文字列
         # @param values 通知するFibonacci整数列
         # @else
         # @brief Deliver feedback for the identified goal.
         # @endif
-        def feedback(self, goal_id, values):
-            print('feedback:', goal_id, values, flush=True)
+        def feedback(self, values):
+            print('feedback:', values, flush=True)
 
         ##
         # @if jp
         # @brief ゴールの終了状態と計算結果を通知する
-        # @param goal_id 対応するゴールのUUID文字列
         # @param status ROS2ゴール状態（最終結果は4・5・6）
         # @param values 通知するFibonacci整数列
         # @else
         # @brief Deliver the terminal status and result for the identified goal.
         # @endif
-        def result(self, goal_id, status, values):
-            print('result:', goal_id, status, values, flush=True)
+        def result(self, status, values):
+            print('result:', status, values, flush=True)
             with changed:
-                results[goal_id] = status
+                results[True] = status
                 changed.notify_all()
 
     manager = rtm.Manager.init(['action-demo', '-o', 'naming.enable:NO',
@@ -88,13 +86,15 @@ def main():
         code, _ = port.connect(RTC.ConnectorProfile('action', '', [], values))
         if code != RTC.RTC_OK:
             raise RuntimeError('Action connection failed: ' + str(code))
-        goal_id = commands._ptr(True).rotate(args.theta)
-        print('accepted:', goal_id, flush=True)
+        accepted = commands._ptr(True).rotate(args.theta)
+        print('accepted:', accepted, flush=True)
+        if not accepted:
+            raise RuntimeError('Goal was rejected')
         if args.cancel_after is not None:
             time.sleep(args.cancel_after)
-            print('cancel accepted:', commands._ptr(True).cancel(goal_id), flush=True)
+            print('cancel accepted:', commands._ptr(True).cancel(), flush=True)
         with changed:
-            if not changed.wait_for(lambda: goal_id in results, args.wait):
+            if not changed.wait_for(lambda: accepted in results, args.wait):
                 raise TimeoutError('No action result received')
     finally:
         port.disconnect_all()

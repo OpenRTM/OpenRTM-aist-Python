@@ -524,7 +524,7 @@ class _Session:
                     pending.done = True
                 target = self.target
             try:
-                getattr(target, operation)(pending.goal_id, *args)
+                getattr(target, operation)(*args)
             except Exception:
                 _log.exception('Action RTC notification failed')
 
@@ -634,22 +634,28 @@ class _Provider(rtm.ServiceProviderBase):
                 # @if jp
                 # @brief RTCのゴール要求を共通のアクション送信処理へ渡す
                 # @param order Fibonacci列の要求次数（1～46）
-                # @return 受理済みゴールの32桁16進UUID文字列。
+                # @return 処理を開始できた場合は真。
                 # @else
                 # @brief Forward an RTC goal to the shared submission implementation.
                 # @endif
                 def send_goal(self, order):
-                    return session.send(order, timeout)
+                    try:
+                        session.send(order, timeout)
+                        return True
+                    except CORBA.BAD_PARAM:
+                        return False
 
                 ##
                 # @if jp
                 # @brief 指定されたゴールのキャンセルを要求または判断する
-                # @param goal_id 対応するゴールのUUID文字列
                 # @return 指定ゴールのキャンセルを受け付けた場合は真。
                 # @else
                 # @brief Request or decide cancellation of the identified goal.
                 # @endif
-                def cancel(self, goal_id):
+                def cancel(self):
+                    with session.lock:
+                        current = session.pending
+                        goal_id = current.goal_id if current is not None else ""
                     return session.cancel(goal_id, timeout)
 
             if self.traits is not None and self.traits.operation != 'send_goal':

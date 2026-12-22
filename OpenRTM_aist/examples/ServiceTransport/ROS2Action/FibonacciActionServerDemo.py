@@ -29,7 +29,7 @@ def main():
     ROS2FibonacciActionServerTransportInit(manager)
     service = FibonacciActionServer()
     port = rtm.CorbaPort('fibonacci_server')
-    port.registerProvider('commands', 'ROS2ActionInterop::FibonacciServerCommands', service)
+    port.registerProvider('commands', 'ROS2ActionInterop::FibonacciCommands', service)
     port.registerConsumer('notifications', 'ROS2ActionInterop::FibonacciNotifications', service.notifications)
     props = rtm.Properties()
     for key, value in [('interface_type', 'ros2_action_server'), ('endpoint', args.endpoint),

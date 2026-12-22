@@ -123,7 +123,7 @@ class FibonacciServerTraits:
     valid_goal = staticmethod(lambda value: 1 <= value.order <= 46)
     ##
     # @brief accept の型固有の変換または妥当性検証を行う。
-    accept = staticmethod(lambda target, goal_id, value: target.accept(goal_id, value.order))
+    accept = staticmethod(lambda target, value: target.send_goal(value.order))
     ##
     # @brief feedback の型固有の変換または妥当性検証を行う。
     feedback = staticmethod(lambda action, values: action.Feedback(partial_sequence=values))
@@ -244,7 +244,7 @@ class ServerSession:
                                         status=1, values=[], future=Future())
                 self.entries[key] = entry
             try:
-                accepted = self.traits.accept(self.target, key, request.goal)
+                accepted = self.traits.accept(self.target, request.goal)
             except Exception:
                 accepted = False
             with self.lock:
@@ -312,7 +312,7 @@ class ServerSession:
                         selected.append((candidate, item))
             for key, item in selected:
                 try:
-                    accepted = self.target.cancel(key)
+                    accepted = self.target.cancel()
                 except Exception:
                     accepted = False
                 if accepted:
@@ -354,6 +354,19 @@ class ServerSession:
                 self._status()
 
     ##
+    # @brief 実行中のゴールを内部で選択してUUIDなしのRTC通知をROS2へ送る。
+    # @param values 通知する整数列。
+    # @param status 最終状態。途中経過ではNone。
+    def notify_current(self, values, status=None):
+        if (status is not None and status not in (4, 5, 6)) or not self.traits.valid_values(values):
+            raise CORBA.BAD_PARAM()
+        with self.lock:
+            current = next((key for key, entry in self.entries.items() if entry.status < 4), None)
+            if current is None:
+                raise CORBA.BAD_INV_ORDER()
+            self.notify(current, values, status)
+
+    ##
     # @if jp
     # @brief 新規受付を停止して処理中の呼び出しと所有ワーカーの終了を待つ
     # @else
@@ -366,7 +379,7 @@ class ServerSession:
                 active = [(key, item) for key, item in self.entries.items() if item.status < 4]
             for key, item in active:
                 try:
-                    self.target.cancel(key)
+                    self.target.cancel()
                 except Exception:
                     pass
                 with self.lock:
@@ -486,25 +499,23 @@ class ServerProvider(rtm.ServiceProviderBase):
                 ##
                 # @if jp
                 # @brief ゴールに対応する途中経過を通知する
-                # @param goal_id 対応するゴールのUUID文字列
                 # @param values 通知するFibonacci整数列
                 # @else
                 # @brief Deliver feedback for the identified goal.
                 # @endif
-                def feedback(self, goal_id, values):
-                    state.notify(goal_id, values)
+                def feedback(self, values):
+                    state.notify_current(values)
 
                 ##
                 # @if jp
                 # @brief ゴールの終了状態と計算結果を通知する
-                # @param goal_id 対応するゴールのUUID文字列
                 # @param status ROS2ゴール状態（最終結果は4・5・6）
                 # @param values 通知するFibonacci整数列
                 # @else
                 # @brief Deliver the terminal status and result for the identified goal.
                 # @endif
-                def result(self, goal_id, status, values):
-                    state.notify(goal_id, values, status)
+                def result(self, status, values):
+                    state.notify_current(values, status)
 
             self.activateServant(Notifications())
             return True
@@ -626,5 +637,5 @@ def ROS2FibonacciActionServerTransportInit(manager=None):
         'ros2_action_server:ROS2ActionInterop::FibonacciNotifications',
         lambda: ServerProvider(ROS2ActionInterop__POA.FibonacciNotifications))
     rtm.ServiceConsumerFactory.instance().addFactory(
-        'ros2_action_server:ROS2ActionInterop::FibonacciServerCommands',
-        lambda: ServerConsumer(ROS2ActionInterop.FibonacciServerCommands))
+        'ros2_action_server:ROS2ActionInterop::FibonacciCommands',
+        lambda: ServerConsumer(ROS2ActionInterop.FibonacciCommands))
