@@ -1,0 +1,14 @@
+/** @file MinimalEcho.idl
+ * @brief サービス相互運用サンプルの要求と応答のIDL定義。
+ */
+/** @brief 要求と応答の型をまとめる名前空間。 */
+module Minimal {
+  /** @brief 文字列のEcho操作。 */
+  interface EchoService {
+    /** @brief 受信した文字列を処理して応答文字列を返す。
+     * @param[in] value 処理する要求文字列。
+     * @return 処理後の応答文字列。
+     */
+    string echo(in string value);
+  };
+};

@@ -1,0 +1,28 @@
+/** @file StandardServices.idl
+ * @brief サービス相互運用サンプルの要求と応答のIDL定義。
+ */
+/** @brief 要求と応答の型をまとめる名前空間。 */
+module ROS2Interop {
+  /** @brief 実行の成否と説明を保持する応答。 */
+  struct StatusResponse {
+    /** @brief 操作に成功した場合は真。 */
+    boolean success;
+    /** @brief 操作結果または失敗理由の説明。 */
+    string message;
+  };
+  /** @brief ROS2のSetBoolServiceに対応する操作。 */
+  interface SetBoolService {
+    /** @brief 真偽値を設定して実行結果を返す。
+     * @param[in] data 設定する真偽値。
+     * @return 実行の成否と説明。
+     */
+    StatusResponse set(in boolean data);
+  };
+  /** @brief ROS2のTriggerServiceに対応する操作。 */
+  interface TriggerService {
+    /** @brief 引数なしの処理を実行して実行結果を返す。
+     * @return 実行の成否と説明。
+     */
+    StatusResponse trigger();
+  };
+};
